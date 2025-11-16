@@ -6,9 +6,8 @@
 import psutil
 import platform
 import wmi
-import threading
 import tkinter as tk
-from tkinter import ttk, scrolledtext
+from tkinter import ttk
 from typing import List, Dict, Any
 
 
@@ -175,211 +174,105 @@ def display_detailed_disk_info():
         print(f"  选项: {disk['opts']}")
 
 
-class DiskManagerGUI:
-    """磁盘管理器图形界面"""
-    
-    def __init__(self, root):
-        self.root = root
-        self.root.title("磁盘管理器 - lilith项目组Seraphiel")
-        self.root.geometry("1000x700")
-        
-        self.setup_ui()
-        self.refresh_data()
-    
-    def setup_ui(self):
-        """设置用户界面"""
-        # 主框架
-        main_frame = ttk.Frame(self.root, padding="10")
-        main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        
-        # 标题
-        title_label = ttk.Label(main_frame, text="磁盘管理器 - 详细分区识别", 
-                               font=("Arial", 16, "bold"))
-        title_label.grid(row=0, column=0, columnspan=2, pady=(0, 20))
-        
-        # 刷新按钮
-        refresh_btn = ttk.Button(main_frame, text="刷新数据", command=self.refresh_data)
-        refresh_btn.grid(row=1, column=0, pady=(0, 10))
-        
-        # 统计信息
-        self.stats_label = ttk.Label(main_frame, text="")
-        self.stats_label.grid(row=1, column=1, pady=(0, 10))
-        
-        # 笔记本控件（标签页）
-        notebook = ttk.Notebook(main_frame)
-        notebook.grid(row=2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S), pady=(0, 10))
-        
-        # 所有分区标签页
-        all_partitions_frame = ttk.Frame(notebook, padding="5")
-        notebook.add(all_partitions_frame, text="所有分区")
-        
-        # 已挂载分区标签页
-        mounted_partitions_frame = ttk.Frame(notebook, padding="5")
-        notebook.add(mounted_partitions_frame, text="已挂载分区")
-        
-        # 创建表格
-        self.setup_all_partitions_table(all_partitions_frame)
-        self.setup_mounted_partitions_table(mounted_partitions_frame)
-        
-        # 配置网格权重
-        self.root.columnconfigure(0, weight=1)
-        self.root.rowconfigure(0, weight=1)
-        main_frame.columnconfigure(0, weight=1)
-        main_frame.columnconfigure(1, weight=1)
-        main_frame.rowconfigure(2, weight=1)
-    
-    def setup_all_partitions_table(self, parent):
-        """设置所有分区表格"""
-        columns = ("device_id", "drive_letter", "volume_name", "type", "size", 
-                  "bootable", "boot_partition", "primary_partition")
-        
-        tree = ttk.Treeview(parent, columns=columns, show="headings", height=15)
-        
-        # 设置列标题
-        tree.heading("device_id", text="设备ID")
-        tree.heading("drive_letter", text="盘符")
-        tree.heading("volume_name", text="卷标")
-        tree.heading("type", text="分区类型")
-        tree.heading("size", text="大小")
-        tree.heading("bootable", text="可启动")
-        tree.heading("boot_partition", text="启动分区")
-        tree.heading("primary_partition", text="主分区")
-        
-        # 设置列宽度
-        tree.column("device_id", width=120)
-        tree.column("drive_letter", width=60)
-        tree.column("volume_name", width=100)
-        tree.column("type", width=150)
-        tree.column("size", width=100)
-        tree.column("bootable", width=60)
-        tree.column("boot_partition", width=80)
-        tree.column("primary_partition", width=80)
-        
-        # 滚动条
-        scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
-        
-        tree.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
-        
-        parent.columnconfigure(0, weight=1)
-        parent.rowconfigure(0, weight=1)
-        
-        self.all_partitions_tree = tree
-    
-    def setup_mounted_partitions_table(self, parent):
-        """设置已挂载分区表格"""
-        columns = ("device", "mountpoint", "fstype", "total_size", "used_size", 
-                  "free_size", "percent_used", "opts")
-        
-        tree = ttk.Treeview(parent, columns=columns, show="headings", height=15)
-        
-        # 设置列标题
-        tree.heading("device", text="设备")
-        tree.heading("mountpoint", text="挂载点")
-        tree.heading("fstype", text="文件系统")
-        tree.heading("total_size", text="总容量")
-        tree.heading("used_size", text="已使用")
-        tree.heading("free_size", text="可用空间")
-        tree.heading("percent_used", text="使用率")
-        tree.heading("opts", text="选项")
-        
-        # 设置列宽度
-        tree.column("device", width=100)
-        tree.column("mountpoint", width=100)
-        tree.column("fstype", width=80)
-        tree.column("total_size", width=100)
-        tree.column("used_size", width=100)
-        tree.column("free_size", width=100)
-        tree.column("percent_used", width=80)
-        tree.column("opts", width=150)
-        
-        # 滚动条
-        scrollbar = ttk.Scrollbar(parent, orient=tk.VERTICAL, command=tree.yview)
-        tree.configure(yscrollcommand=scrollbar.set)
-        
-        tree.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
-        scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
-        
-        parent.columnconfigure(0, weight=1)
-        parent.rowconfigure(0, weight=1)
-        
-        self.mounted_partitions_tree = tree
-    
-    def refresh_data(self):
-        """刷新磁盘数据"""
-        # 在后台线程中获取数据，避免界面卡顿
-        def get_data():
-            all_partitions = get_detailed_disk_info()
-            mounted_partitions = get_mounted_partitions()
-            
-            # 在主线程中更新UI
-            self.root.after(0, lambda: self.update_ui(all_partitions, mounted_partitions))
-        
-        threading.Thread(target=get_data, daemon=True).start()
-    
-    def update_ui(self, all_partitions, mounted_partitions):
-        """更新用户界面"""
-        # 更新统计信息
-        stats_text = f"发现 {len(all_partitions)} 个分区 (包括特殊分区), 其中 {len(mounted_partitions)} 个已挂载"
-        self.stats_label.config(text=stats_text)
-        
-        # 清空表格
-        for item in self.all_partitions_tree.get_children():
-            self.all_partitions_tree.delete(item)
-        for item in self.mounted_partitions_tree.get_children():
-            self.mounted_partitions_tree.delete(item)
-        
-        # 更新所有分区表格
-        for partition in all_partitions:
-            self.all_partitions_tree.insert("", "end", values=(
-                partition['device_id'],
-                partition['drive_letter'] or '无',
-                partition['volume_name'] or '无',
-                get_partition_type_description(partition['type']),
-                format_size(partition['size']),
-                '是' if partition['bootable'] else '否',
-                '是' if partition['boot_partition'] else '否',
-                '是' if partition['primary_partition'] else '否'
-            ))
-        
-        # 更新已挂载分区表格
-        for disk in mounted_partitions:
-            self.mounted_partitions_tree.insert("", "end", values=(
-                disk['device'],
-                disk['mountpoint'],
-                disk['fstype'],
-                format_size(disk['total_size']),
-                format_size(disk['used_size']),
-                format_size(disk['free_size']),
-                f"{disk['percent_used']:.1f}%",
-                disk['opts']
-            ))
-
-
-def run_gui():
-    """运行图形界面"""
+def create_gui():
+    """创建图形界面显示磁盘信息"""
     root = tk.Tk()
-    app = DiskManagerGUI(root)
+    root.title("磁盘管理器 - lilith项目组Seraphiel")
+    
+    # 创建主框架
+    main_frame = ttk.Frame(root, padding="10")
+    main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+    
+    # 获取数据
+    all_partitions = get_detailed_disk_info()
+    mounted_partitions = get_mounted_partitions()
+    
+    # 创建标签显示统计信息
+    stats_label = ttk.Label(main_frame, text=f"发现 {len(all_partitions)} 个分区 (包括特殊分区), 其中 {len(mounted_partitions)} 个分区已挂载")
+    stats_label.grid(row=0, column=0, columnspan=2, pady=5)
+    
+    # 创建所有分区表格
+    all_tree = create_partition_tree(main_frame, "所有分区列表:", 1)
+    for partition in all_partitions:
+        all_tree.insert("", "end", values=(
+            partition['device_id'],
+            partition['drive_letter'] or '无',
+            partition['volume_name'] or '无',
+            get_partition_type_description(partition['type']),
+            format_size(partition['size']),
+            '是' if partition['bootable'] else '否',
+            '是' if partition['boot_partition'] else '否'
+        ))
+    
+    # 创建已挂载分区表格
+    mounted_tree = create_partition_tree(main_frame, "已挂载分区:", 2)
+    for disk in mounted_partitions:
+        mounted_tree.insert("", "end", values=(
+            disk['device'],
+            disk['mountpoint'],
+            disk['fstype'],
+            format_size(disk['total_size']),
+            format_size(disk['used_size']),
+            f"{disk['percent_used']:.1f}%",
+            format_size(disk['free_size'])
+        ))
+    
     root.mainloop()
 
-
-def main():
-    """主函数 - 同时运行命令行和图形界面"""
-    print("=" * 80)
-    print("磁盘管理器启动中...")
-    print("=" * 80)
+def create_partition_tree(parent, title, row):
+    """创建分区信息表格"""
+    # 标题
+    title_label = ttk.Label(parent, text=title, font=('Arial', 10, 'bold'))
+    title_label.grid(row=row*2-1, column=0, columnspan=2, pady=(10, 5), sticky=tk.W)
     
-    # 在后台线程中启动GUI
-    gui_thread = threading.Thread(target=run_gui, daemon=True)
-    gui_thread.start()
+    # 创建表格框架
+    tree_frame = ttk.Frame(parent)
+    tree_frame.grid(row=row*2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S))
     
-    # 在主线程中运行命令行界面
-    display_detailed_disk_info()
+    # 创建滚动条
+    scrollbar = ttk.Scrollbar(tree_frame)
+    scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
     
-    print("\n图形界面已启动，命令行界面显示完成。")
-    print("GUI窗口保持打开状态，可以继续使用...")
-
+    # 创建树形表格
+    if "所有分区" in title:
+        columns = ("设备ID", "盘符", "卷标", "分区类型", "大小", "可启动", "启动分区")
+        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', yscrollcommand=scrollbar.set)
+        
+        # 设置列宽
+        tree.column("设备ID", width=120)
+        tree.column("盘符", width=60)
+        tree.column("卷标", width=80)
+        tree.column("分区类型", width=150)
+        tree.column("大小", width=80)
+        tree.column("可启动", width=60)
+        tree.column("启动分区", width=80)
+        
+        # 设置列标题
+        for col in columns:
+            tree.heading(col, text=col)
+    else:
+        columns = ("设备", "挂载点", "文件系统", "总容量", "已使用", "使用率", "可用空间")
+        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', yscrollcommand=scrollbar.set)
+        
+        # 设置列宽
+        tree.column("设备", width=100)
+        tree.column("挂载点", width=100)
+        tree.column("文件系统", width=80)
+        tree.column("总容量", width=80)
+        tree.column("已使用", width=80)
+        tree.column("使用率", width=60)
+        tree.column("可用空间", width=80)
+        
+        # 设置列标题
+        for col in columns:
+            tree.heading(col, text=col)
+    
+    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
+    scrollbar.config(command=tree.yview)
+    
+    return tree
 
 if __name__ == "__main__":
-    main()
+    # 同时显示命令行和图形界面
+    display_detailed_disk_info()
+    create_gui()
