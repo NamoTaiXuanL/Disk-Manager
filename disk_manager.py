@@ -19,6 +19,14 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
     try:
         c = wmi.WMI()
         
+        # 获取物理磁盘信息
+        physical_disks = {}
+        for disk in c.Win32_DiskDrive():
+            physical_disks[disk.Index] = {
+                'model': disk.Model or f"磁盘 {disk.Index}",
+                'size': int(disk.Size) if disk.Size else 0
+            }
+        
         # 获取所有逻辑磁盘信息（包含盘符）
         logical_disks = {}
         for logical_disk in c.Win32_LogicalDisk():
@@ -42,6 +50,9 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
                         volume_name = logical_disks[drive_letter]['volume_name']
                     break
             
+            # 获取磁盘型号信息
+            disk_model = physical_disks.get(partition.DiskIndex, {}).get('model', f"磁盘 {partition.DiskIndex}")
+            
             partition_info = {
                 'device_id': partition.DeviceID,
                 'drive_letter': drive_letter,
@@ -52,6 +63,7 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
                 'boot_partition': partition.BootPartition,
                 'primary_partition': partition.PrimaryPartition,
                 'disk_index': partition.DiskIndex,
+                'disk_model': disk_model,
                 'index': partition.Index,
                 'starting_offset': int(partition.StartingOffset) if partition.StartingOffset else 0,
                 'block_size': int(partition.BlockSize) if partition.BlockSize else 0,
@@ -191,18 +203,35 @@ def create_gui():
     stats_label = ttk.Label(main_frame, text=f"发现 {len(all_partitions)} 个分区 (包括特殊分区), 其中 {len(mounted_partitions)} 个分区已挂载")
     stats_label.grid(row=0, column=0, columnspan=2, pady=5)
     
-    # 创建所有分区表格
-    all_tree = create_partition_tree(main_frame, "所有分区列表:", 1)
+    # 创建所有分区表格（按硬盘型号分组）
+    all_tree = create_partition_tree(main_frame, "所有分区列表（按硬盘型号分组）:", 1)
+    
+    # 按硬盘型号分组
+    disk_groups = {}
     for partition in all_partitions:
-        all_tree.insert("", "end", values=(
-            partition['device_id'],
-            partition['drive_letter'] or '无',
-            partition['volume_name'] or '无',
-            get_partition_type_description(partition['type']),
-            format_size(partition['size']),
-            '是' if partition['bootable'] else '否',
-            '是' if partition['boot_partition'] else '否'
-        ))
+        disk_model = partition['disk_model']
+        if disk_model not in disk_groups:
+            disk_groups[disk_model] = []
+        disk_groups[disk_model].append(partition)
+    
+    # 插入分组数据
+    for disk_model, partitions in disk_groups.items():
+        # 插入硬盘组节点
+        group_id = all_tree.insert("", "end", values=(
+            f"硬盘: {disk_model}", "", "", "", "", "", ""
+        ), tags=('group',))
+        
+        # 插入该硬盘的所有分区
+        for partition in partitions:
+            all_tree.insert(group_id, "end", values=(
+                partition['device_id'],
+                partition['drive_letter'] or '无',
+                partition['volume_name'] or '无',
+                get_partition_type_description(partition['type']),
+                format_size(partition['size']),
+                '是' if partition['bootable'] else '否',
+                '是' if partition['boot_partition'] else '否'
+            ), tags=('partition',))
     
     # 创建已挂载分区表格
     mounted_tree = create_partition_tree(main_frame, "已挂载分区:", 2)
@@ -269,6 +298,10 @@ def create_partition_tree(parent, title, row):
     
     tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
     scrollbar.config(command=tree.yview)
+    
+    # 设置分组样式
+    tree.tag_configure('group', background='#f0f0f0', font=('Arial', 9, 'bold'))
+    tree.tag_configure('partition', background='white')
     
     return tree
 
