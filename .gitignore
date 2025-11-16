@@ -16,6 +16,7 @@ ChangeRecords/
 tests/
 Archive/
 BAT/
+Shelved/
 
 # 忽略下载的安装文件
 *.exe

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/env python
 # -*- coding: utf-8 -*-
 # 磁盘管理器 - 图形界面
 # lilith项目组Seraphiel
