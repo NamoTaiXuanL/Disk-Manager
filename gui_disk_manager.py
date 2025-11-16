@@ -6,6 +6,7 @@
 import tkinter as tk
 from tkinter import ttk, messagebox
 import psutil
+import wmi
 from typing import List, Dict, Any
 
 
@@ -76,28 +77,79 @@ class DiskManagerGUI:
             size_bytes /= 1024.0
         return f"{size_bytes:.1f} PB"
     
-    def get_disk_info(self) -> List[Dict[str, Any]]:
-        """获取所有磁盘分区信息"""
-        disks = []
+    def get_detailed_partition_info(self) -> List[Dict[str, Any]]:
+        """获取详细的磁盘分区信息，包括特殊分区"""
+        partitions = []
         
+        try:
+            # 使用WMI获取所有分区信息
+            c = wmi.WMI()
+            for partition in c.Win32_DiskPartition():
+                partition_info = {
+                    'device_id': partition.DeviceID,
+                    'type': partition.Type,
+                    'size': int(partition.Size) if partition.Size else 0,
+                    'bootable': partition.Bootable,
+                    'boot_partition': partition.BootPartition,
+                    'primary_partition': partition.PrimaryPartition,
+                    'disk_index': partition.DiskIndex,
+                    'index': partition.Index,
+                    'mounted': False,
+                    'mountpoint': '',
+                    'fstype': '',
+                    'used': '0 B',
+                    'free': self.format_size(int(partition.Size)) if partition.Size else '0 B',
+                    'percent': '0.0%'
+                }
+                partitions.append(partition_info)
+                
+        except Exception as e:
+            print(f"WMI获取分区信息失败: {e}")
+        
+        # 获取已挂载分区的使用信息
+        mounted_partitions = []
         for partition in psutil.disk_partitions():
             try:
                 usage = psutil.disk_usage(partition.mountpoint)
-                disk_info = {
-                    'device': partition.device,
+                mounted_info = {
+                    'device_id': partition.device,
+                    'mounted': True,
                     'mountpoint': partition.mountpoint,
                     'fstype': partition.fstype,
-                    'total_size': self.format_size(usage.total),
+                    'size': usage.total,
                     'used': self.format_size(usage.used),
                     'free': self.format_size(usage.free),
                     'percent': f"{usage.percent:.1f}%"
                 }
-                disks.append(disk_info)
+                mounted_partitions.append(mounted_info)
             except (PermissionError, OSError):
-                # 跳过无权限访问的分区
                 continue
         
-        return disks
+        # 合并信息
+        for part in partitions:
+            for mounted in mounted_partitions:
+                if part['device_id'] == mounted['device_id']:
+                    part.update(mounted)
+                    break
+        
+        return partitions
+    
+    def get_partition_type_description(self, partition_type: str) -> str:
+        """获取分区类型描述"""
+        type_map = {
+            "GPT: System": "EFI系统分区 (ESP)",
+            "GPT: Microsoft reserved": "Microsoft保留分区 (MSR)",
+            "GPT: Basic data": "基本数据分区",
+            "GPT: Recovery": "恢复分区",
+            "GPT: OEM": "OEM分区",
+            "GPT: LDM metadata": "LDM元数据分区",
+            "GPT: LDM data": "LDM数据分区",
+            "GPT: Microsoft recovery": "Microsoft恢复分区",
+            "MBR: Primary": "主分区",
+            "MBR: Extended": "扩展分区",
+            "MBR: Logical": "逻辑分区"
+        }
+        return type_map.get(partition_type, partition_type)
     
     def refresh_disks(self):
         """刷新磁盘信息"""
@@ -107,21 +159,23 @@ class DiskManagerGUI:
                 self.tree.delete(item)
             
             # 获取新数据
-            disks = self.get_disk_info()
+            partitions = self.get_detailed_partition_info()
             
             # 插入数据
-            for disk in disks:
+            for part in partitions:
+                mount_status = "已挂载" if part['mounted'] else "未挂载"
                 self.tree.insert("", "end", values=(
-                    disk['device'],
-                    disk['mountpoint'],
-                    disk['fstype'],
-                    disk['total_size'],
-                    disk['used'],
-                    disk['free'],
-                    disk['percent']
+                    part['device_id'],
+                    part['mountpoint'] if part['mounted'] else f"({mount_status})",
+                    self.get_partition_type_description(part['type']),
+                    self.format_size(part['size']),
+                    part['used'],
+                    part['free'],
+                    part['percent']
                 ))
             
-            self.status_var.set(f"找到 {len(disks)} 个分区")
+            mounted_count = sum(1 for part in partitions if part['mounted'])
+            self.status_var.set(f"找到 {len(partitions)} 个分区 ({mounted_count} 个已挂载)")
             
         except Exception as e:
             messagebox.showerror("错误", f"获取磁盘信息时出错: {str(e)}")
