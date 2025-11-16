@@ -17,6 +17,15 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
     try:
         c = wmi.WMI()
         
+        # 获取物理磁盘信息
+        physical_disks = {}
+        for disk in c.Win32_DiskDrive():
+            physical_disks[disk.Index] = {
+                'model': disk.Model or '未知磁盘',
+                'size': int(disk.Size) if disk.Size else 0,
+                'interface_type': disk.InterfaceType or '未知接口'
+            }
+        
         # 获取所有逻辑磁盘信息（包含盘符）
         logical_disks = {}
         for logical_disk in c.Win32_LogicalDisk():
@@ -40,6 +49,14 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
                         volume_name = logical_disks[drive_letter]['volume_name']
                     break
             
+            # 获取物理磁盘信息
+            disk_model = '未知磁盘'
+            disk_interface = '未知接口'
+            if partition.DiskIndex in physical_disks:
+                disk_info = physical_disks[partition.DiskIndex]
+                disk_model = disk_info['model']
+                disk_interface = disk_info['interface_type']
+            
             partition_info = {
                 'device_id': partition.DeviceID,
                 'drive_letter': drive_letter,
@@ -53,7 +70,9 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
                 'index': partition.Index,
                 'starting_offset': int(partition.StartingOffset) if partition.StartingOffset else 0,
                 'block_size': int(partition.BlockSize) if partition.BlockSize else 0,
-                'number_of_blocks': int(partition.NumberOfBlocks) if partition.NumberOfBlocks else 0
+                'number_of_blocks': int(partition.NumberOfBlocks) if partition.NumberOfBlocks else 0,
+                'disk_model': disk_model,
+                'disk_interface': disk_interface
             }
             disks.append(partition_info)
             
@@ -61,6 +80,19 @@ def get_detailed_disk_info() -> List[Dict[str, Any]]:
         print(f"WMI获取分区信息失败: {e}")
     
     return disks
+
+
+def get_disk_groups(partitions: List[Dict[str, Any]]) -> Dict[str, List[Dict[str, Any]]]:
+    """按硬盘型号分组分区信息"""
+    disk_groups = {}
+    
+    for partition in partitions:
+        disk_key = f"{partition['disk_model']} (接口: {partition['disk_interface']})"
+        if disk_key not in disk_groups:
+            disk_groups[disk_key] = []
+        disk_groups[disk_key].append(partition)
+    
+    return disk_groups
 
 
 def get_mounted_partitions() -> List[Dict[str, Any]]:
