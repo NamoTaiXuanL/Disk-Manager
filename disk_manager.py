@@ -191,9 +191,20 @@ def create_gui():
     root = tk.Tk()
     root.title("磁盘管理器 - lilith项目组Seraphiel")
     
+    # 设置窗口初始大小
+    root.geometry("1200x800")
+    
     # 创建主框架
     main_frame = ttk.Frame(root, padding="10")
     main_frame.grid(row=0, column=0, sticky=(tk.W, tk.E, tk.N, tk.S))
+    
+    # 配置网格权重，使界面可扩展
+    root.columnconfigure(0, weight=1)
+    root.rowconfigure(0, weight=1)
+    main_frame.columnconfigure(0, weight=1)
+    main_frame.columnconfigure(1, weight=1)
+    main_frame.rowconfigure(1, weight=1)
+    main_frame.rowconfigure(2, weight=1)
     
     # 获取数据
     all_partitions = get_detailed_disk_info()
@@ -258,46 +269,51 @@ def create_partition_tree(parent, title, row):
     tree_frame = ttk.Frame(parent)
     tree_frame.grid(row=row*2, column=0, columnspan=2, sticky=(tk.W, tk.E, tk.N, tk.S))
     
-    # 创建滚动条
-    scrollbar = ttk.Scrollbar(tree_frame)
-    scrollbar.pack(side=tk.RIGHT, fill=tk.Y)
+    # 配置表格框架的网格权重
+    tree_frame.columnconfigure(0, weight=1)
+    tree_frame.rowconfigure(0, weight=1)
     
     # 创建树形表格
     if "所有分区" in title:
         columns = ("设备ID", "盘符", "卷标", "分区类型", "大小", "可启动", "启动分区")
-        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', yscrollcommand=scrollbar.set)
+        tree = ttk.Treeview(tree_frame, columns=columns, show='headings')
         
-        # 设置列宽
-        tree.column("设备ID", width=120)
-        tree.column("盘符", width=60)
-        tree.column("卷标", width=80)
-        tree.column("分区类型", width=150)
-        tree.column("大小", width=80)
-        tree.column("可启动", width=60)
-        tree.column("启动分区", width=80)
+        # 设置列宽（使用最小宽度，允许自动扩展）
+        tree.column("设备ID", width=120, minwidth=100)
+        tree.column("盘符", width=60, minwidth=40)
+        tree.column("卷标", width=80, minwidth=60)
+        tree.column("分区类型", width=150, minwidth=100)
+        tree.column("大小", width=80, minwidth=60)
+        tree.column("可启动", width=60, minwidth=40)
+        tree.column("启动分区", width=80, minwidth=60)
         
         # 设置列标题
         for col in columns:
             tree.heading(col, text=col)
     else:
         columns = ("设备", "挂载点", "文件系统", "总容量", "已使用", "使用率", "可用空间")
-        tree = ttk.Treeview(tree_frame, columns=columns, show='headings', yscrollcommand=scrollbar.set)
+        tree = ttk.Treeview(tree_frame, columns=columns, show='headings')
         
-        # 设置列宽
-        tree.column("设备", width=100)
-        tree.column("挂载点", width=100)
-        tree.column("文件系统", width=80)
-        tree.column("总容量", width=80)
-        tree.column("已使用", width=80)
-        tree.column("使用率", width=60)
-        tree.column("可用空间", width=80)
+        # 设置列宽（使用最小宽度，允许自动扩展）
+        tree.column("设备", width=100, minwidth=80)
+        tree.column("挂载点", width=100, minwidth=80)
+        tree.column("文件系统", width=80, minwidth=60)
+        tree.column("总容量", width=80, minwidth=60)
+        tree.column("已使用", width=80, minwidth=60)
+        tree.column("使用率", width=60, minwidth=40)
+        tree.column("可用空间", width=80, minwidth=60)
         
         # 设置列标题
         for col in columns:
             tree.heading(col, text=col)
     
-    tree.pack(side=tk.LEFT, fill=tk.BOTH, expand=True)
-    scrollbar.config(command=tree.yview)
+    # 创建滚动条
+    scrollbar = ttk.Scrollbar(tree_frame, orient="vertical", command=tree.yview)
+    tree.configure(yscrollcommand=scrollbar.set)
+    
+    # 使用grid布局实现更好的自适应
+    tree.grid(row=0, column=0, sticky=(tk.N, tk.S, tk.E, tk.W))
+    scrollbar.grid(row=0, column=1, sticky=(tk.N, tk.S))
     
     # 设置分组样式
     tree.tag_configure('group', background='#f0f0f0', font=('Arial', 9, 'bold'))
