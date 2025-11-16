@@ -263,7 +263,7 @@ def create_partition_tree(parent, title, row):
     """创建分区信息表格"""
     # 标题
     title_label = ttk.Label(parent, text=title, font=('Arial', 10, 'bold'))
-    title_label.grid(row=row*2-1, column=0, columnspan=2, pady=(10, 5), sticky=tk.W)
+    title_label.grid(row=row*2-1, column=0, columnspan=2, pady=(2, 2), sticky=tk.W)
     
     # 创建表格框架
     tree_frame = ttk.Frame(parent)
