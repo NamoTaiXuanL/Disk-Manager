@@ -303,6 +303,14 @@ def create_partition_tree(parent, title, row):
     tree.tag_configure('group', background='#f0f0f0', font=('Arial', 9, 'bold'))
     tree.tag_configure('partition', background='white')
     
+    # 默认展开所有分组
+    def expand_all_groups():
+        for item in tree.get_children():
+            tree.item(item, open=True)
+    
+    # 在GUI初始化完成后展开所有分组
+    parent.winfo_toplevel().after(100, expand_all_groups)
+    
     return tree
 
 if __name__ == "__main__":
