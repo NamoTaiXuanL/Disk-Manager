@@ -78,15 +78,39 @@ class DiskManagerGUI:
         return f"{size_bytes:.1f} PB"
     
     def get_detailed_partition_info(self) -> List[Dict[str, Any]]:
-        """获取详细的磁盘分区信息，包括特殊分区"""
+        """获取详细的磁盘分区信息，包括特殊分区和盘符信息"""
         partitions = []
         
         try:
             # 使用WMI获取所有分区信息
             c = wmi.WMI()
+            
+            # 获取所有逻辑磁盘信息（包含盘符）
+            logical_disks = {}
+            for logical_disk in c.Win32_LogicalDisk():
+                if logical_disk.DeviceID:
+                    logical_disks[logical_disk.DeviceID] = {
+                        'volume_name': logical_disk.VolumeName or '',
+                        'drive_type': logical_disk.DriveType
+                    }
+            
             for partition in c.Win32_DiskPartition():
+                # 获取关联的逻辑磁盘信息
+                drive_letter = ''
+                volume_name = ''
+                
+                # 尝试通过关联获取盘符信息
+                for assoc in partition.associators("Win32_LogicalDiskToPartition"):
+                    if hasattr(assoc, 'DeviceID'):
+                        drive_letter = assoc.DeviceID
+                        if drive_letter in logical_disks:
+                            volume_name = logical_disks[drive_letter]['volume_name']
+                        break
+                
                 partition_info = {
                     'device_id': partition.DeviceID,
+                    'drive_letter': drive_letter,
+                    'volume_name': volume_name,
                     'type': partition.Type,
                     'size': int(partition.Size) if partition.Size else 0,
                     'bootable': partition.Bootable,
@@ -112,7 +136,7 @@ class DiskManagerGUI:
             try:
                 usage = psutil.disk_usage(partition.mountpoint)
                 mounted_info = {
-                    'device_id': partition.device,
+                    'device': partition.device,  # 这是盘符格式，如 'C:'
                     'mounted': True,
                     'mountpoint': partition.mountpoint,
                     'fstype': partition.fstype,
@@ -125,29 +149,48 @@ class DiskManagerGUI:
             except (PermissionError, OSError):
                 continue
         
-        # 合并信息
+        # 正确合并信息 - 通过盘符匹配
         for part in partitions:
             for mounted in mounted_partitions:
-                if part['device_id'] == mounted['device_id']:
-                    part.update(mounted)
+                # 通过盘符匹配（mounted['device'] 是 'C:' 格式）
+                if part['drive_letter'] == mounted['device']:
+                    part.update({
+                        'mounted': True,
+                        'mountpoint': mounted['mountpoint'],
+                        'fstype': mounted['fstype'],
+                        'size': mounted['size'],
+                        'used': mounted['used'],
+                        'free': mounted['free'],
+                        'percent': mounted['percent']
+                    })
                     break
         
         return partitions
     
     def get_partition_type_description(self, partition_type: str) -> str:
-        """获取分区类型描述"""
+        """获取分区类型描述，包括系统数据分区别名"""
         type_map = {
-            "GPT: System": "EFI系统分区 (ESP)",
-            "GPT: Microsoft reserved": "Microsoft保留分区 (MSR)",
+            "GPT: System": "EFI系统分区 (ESP) - 系统引导",
+            "GPT: Microsoft reserved": "Microsoft保留分区 (MSR) - 系统保留",
             "GPT: Basic data": "基本数据分区",
-            "GPT: Recovery": "恢复分区",
-            "GPT: OEM": "OEM分区",
-            "GPT: LDM metadata": "LDM元数据分区",
-            "GPT: LDM data": "LDM数据分区",
-            "GPT: Microsoft recovery": "Microsoft恢复分区",
+            "GPT: Recovery": "恢复分区 - 系统恢复",
+            "GPT: OEM": "OEM分区 - 厂商预装",
+            "GPT: LDM metadata": "LDM元数据分区 - 动态磁盘",
+            "GPT: LDM data": "LDM数据分区 - 动态磁盘",
+            "GPT: Microsoft recovery": "Microsoft恢复分区 - 系统恢复",
             "MBR: Primary": "主分区",
             "MBR: Extended": "扩展分区",
-            "MBR: Logical": "逻辑分区"
+            "MBR: Logical": "逻辑分区",
+            # Windows系统分区别名识别
+            "System": "系统分区",
+            "Boot": "启动分区", 
+            "Recovery": "恢复分区",
+            "Reserved": "保留分区",
+            # 常见文件系统类型
+            "NTFS": "NTFS文件系统",
+            "FAT32": "FAT32文件系统",
+            "exFAT": "exFAT文件系统",
+            "FAT": "FAT文件系统"
         }
         return type_map.get(partition_type, partition_type)
     
@@ -164,8 +207,14 @@ class DiskManagerGUI:
             # 插入数据
             for part in partitions:
                 mount_status = "已挂载" if part['mounted'] else "未挂载"
+                # 显示盘符，如果没有盘符则显示设备ID
+                display_device = part['drive_letter'] or part['device_id']
+                # 如果有卷标，添加到显示中
+                if part['volume_name']:
+                    display_device = f"{display_device} ({part['volume_name']})"
+                
                 self.tree.insert("", "end", values=(
-                    part['device_id'],
+                    display_device,
                     part['mountpoint'] if part['mounted'] else f"({mount_status})",
                     self.get_partition_type_description(part['type']),
                     self.format_size(part['size']),

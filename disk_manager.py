@@ -10,17 +10,40 @@ from typing import List, Dict, Any
 
 
 def get_detailed_disk_info() -> List[Dict[str, Any]]:
-    """获取详细的磁盘分区信息，包括特殊分区"""
+    """获取详细的磁盘分区信息，包括特殊分区和盘符信息"""
     disks = []
     
     # 使用WMI获取详细的磁盘信息
     try:
         c = wmi.WMI()
         
+        # 获取所有逻辑磁盘信息（包含盘符）
+        logical_disks = {}
+        for logical_disk in c.Win32_LogicalDisk():
+            if logical_disk.DeviceID:
+                logical_disks[logical_disk.DeviceID] = {
+                    'volume_name': logical_disk.VolumeName or '',
+                    'drive_type': logical_disk.DriveType
+                }
+        
         # 获取所有磁盘分区
         for partition in c.Win32_DiskPartition():
+            # 获取关联的逻辑磁盘信息
+            drive_letter = ''
+            volume_name = ''
+            
+            # 尝试通过关联获取盘符信息
+            for assoc in partition.associators("Win32_LogicalDiskToPartition"):
+                if hasattr(assoc, 'DeviceID'):
+                    drive_letter = assoc.DeviceID
+                    if drive_letter in logical_disks:
+                        volume_name = logical_disks[drive_letter]['volume_name']
+                    break
+            
             partition_info = {
                 'device_id': partition.DeviceID,
+                'drive_letter': drive_letter,
+                'volume_name': volume_name,
                 'type': partition.Type,
                 'size': int(partition.Size) if partition.Size else 0,
                 'bootable': partition.Bootable,
@@ -75,19 +98,29 @@ def format_size(size_bytes: int) -> str:
 
 
 def get_partition_type_description(partition_type: str) -> str:
-    """获取分区类型描述"""
+    """获取分区类型描述，包括系统数据分区别名"""
     type_map = {
-        "GPT: System": "EFI系统分区 (ESP)",
-        "GPT: Microsoft reserved": "Microsoft保留分区 (MSR)",
+        "GPT: System": "EFI系统分区 (ESP) - 系统引导",
+        "GPT: Microsoft reserved": "Microsoft保留分区 (MSR) - 系统保留",
         "GPT: Basic data": "基本数据分区",
-        "GPT: Recovery": "恢复分区",
-        "GPT: OEM": "OEM分区",
-        "GPT: LDM metadata": "LDM元数据分区",
-        "GPT: LDM data": "LDM数据分区",
-        "GPT: Microsoft recovery": "Microsoft恢复分区",
+        "GPT: Recovery": "恢复分区 - 系统恢复",
+        "GPT: OEM": "OEM分区 - 厂商预装",
+        "GPT: LDM metadata": "LDM元数据分区 - 动态磁盘",
+        "GPT: LDM data": "LDM数据分区 - 动态磁盘",
+        "GPT: Microsoft recovery": "Microsoft恢复分区 - 系统恢复",
         "MBR: Primary": "主分区",
         "MBR: Extended": "扩展分区",
-        "MBR: Logical": "逻辑分区"
+        "MBR: Logical": "逻辑分区",
+        # Windows系统分区别名识别
+        "System": "系统分区",
+        "Boot": "启动分区", 
+        "Recovery": "恢复分区",
+        "Reserved": "保留分区",
+        # 常见文件系统类型
+        "NTFS": "NTFS文件系统",
+        "FAT32": "FAT32文件系统",
+        "exFAT": "exFAT文件系统",
+        "FAT": "FAT文件系统"
     }
     return type_map.get(partition_type, partition_type)
 
@@ -113,6 +146,8 @@ def display_detailed_disk_info():
     for i, partition in enumerate(all_partitions, 1):
         print(f"\n分区 {i}:")
         print(f"  设备ID: {partition['device_id']}")
+        print(f"  盘符: {partition['drive_letter'] or '无'}")
+        print(f"  卷标: {partition['volume_name'] or '无'}")
         print(f"  分区类型: {get_partition_type_description(partition['type'])}")
         print(f"  大小: {format_size(partition['size'])}")
         print(f"  可启动: {'是' if partition['bootable'] else '否'}")
